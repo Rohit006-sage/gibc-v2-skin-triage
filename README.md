@@ -1,5 +1,8 @@
 # Skin Lesion Triage Tool (HAM10000, GIBC V2 Track 02)
-
+A research demo binary classifier for dermoscopy images, built around the
+public HAM10000 dataset. The model classifies lesions as benign or
+malignant and surfaces a Grad-CAM heatmap showing which regions of the
+image drove its prediction.
 
 
 **This is a hackathon research prototype, not a medical device.**
