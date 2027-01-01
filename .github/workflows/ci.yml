@@ -1,0 +1,84 @@
+name: Skin Lesion Triage CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: skin-triage-ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  smoke-checks:
+    name: Python 3.11 import and model smoke checks
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+          cache-dependency-path: requirements.txt
+
+      - name: Install CPU PyTorch and project dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install --index-url https://download.pytorch.org/whl/cpu "torch>=2.1" "torchvision>=0.16"
+          python -m pip install -r requirements.txt
+
+      - name: Compile Python sources
+        run: python -m compileall -q src
+
+      - name: Import application modules
+        run: |
+          python - <<'PY'
+          import src.data
+          import src.evaluate
+          import src.gradcam
+          import src.model
+          import src.multimodal
+          import src.resume
+          import src.train
+          import src.transforms
+          print("All application modules imported successfully.")
+          PY
+
+      - name: Load checkpoint and run inference smoke test
+        run: |
+          python - <<'PY'
+          from pathlib import Path
+          import torch
+          from PIL import Image
+          from src.model import build_model
+          from src.transforms import eval_transform
+
+          checkpoint_path = Path("models/best.pt")
+          sample_path = Path("outputs/samples/ISIC_0024310.jpg")
+          assert checkpoint_path.is_file(), "Committed model checkpoint is missing"
+          assert sample_path.is_file(), "Committed smoke-test image is missing"
+
+          checkpoint = torch.load(checkpoint_path, map_location="cpu", weights_only=False)
+          arch = checkpoint.get("arch", "efficientnet_b0")
+          model = build_model(arch=arch, pretrained=False, freeze_backbone=False)
+          model.load_state_dict(checkpoint["model_state"])
+          model.eval()
+
+          image = Image.open(sample_path).convert("RGB")
+          input_tensor = eval_transform()(image).unsqueeze(0)
+          with torch.inference_mode():
+              logits = model(input_tensor)
+              probability = torch.sigmoid(logits).item()
+
+          assert logits.shape == (1, 1), f"Unexpected output shape: {logits.shape}"
+          assert 0.0 <= probability <= 1.0, f"Invalid probability: {probability}"
+          print(f"Checkpoint inference passed; probability={probability:.4f}")
+          PY
