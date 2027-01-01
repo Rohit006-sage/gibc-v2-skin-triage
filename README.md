@@ -1,242 +1,202 @@
 # Skin Lesion Triage Tool (HAM10000, GIBC V2 Track 02)
-A research demo binary classifier for dermoscopy images, built around the
-public HAM10000 dataset. The model classifies lesions as benign or
-malignant and surfaces a Grad-CAM heatmap showing which regions of the
-image drove its prediction.
 
+A research demo binary classifier for dermoscopy images, built around the public HAM10000 dataset. The model classifies lesions as benign or malignant and surfaces a Grad-CAM heatmap showing which regions of the image drove its prediction.
 
-**This is a hackathon research prototype, not a medical device.**
+**This is a research prototype, not a medical device.** It has not been clinically validated or cleared by regulatory authorities and must not be used for medical diagnostic decisions or patient care.
 
----
+## Problem statement
 
-## Progress tracker (updated Aug 21, 2026)
+Skin cancer is among the most common cancers worldwide. Early detection improves outcomes, but dermatology capacity is limited, especially in resource-constrained settings. Automated triage of dermoscopy images can help prioritize cases for clinician review. HAM10000 provides 10,015 dermoscopy images across 7 diagnostic categories, which this project collapses into a binary benign-vs-malignant triage task.
 
-**🎉 CODE COMPLETE — All development phases done. Only submission logistics remain.**
+## Proposed approach
 
-### Development (all ✅)
-- [x] Phase 0.1 — HAM10000 downloaded into `data/raw/` (metadata + both image parts)
-- [x] Phase 0.2 — Local venv + deps installed, `python -m src.data` passes (train=6991, val=1504, test=1520)
-- [x] Phase 1 — Baseline training loop & checkpoint (`runs/baseline/best.pt`)
-- [x] Phase 2/3 — v2 (RandAugment, cosine, label smoothing) + v3 refinement (LR 1e-5, cosine): **test AUROC 0.911** with TTA + temp calibration (T=3.72); 90% specificity → **sensitivity 0.887**
-- [x] Phase 3 — Grad-CAM engine tested, overlays generated (`outputs/gradcam/`)
-- [x] Phase 4 — Test-set evaluation executed, all plots saved (`outputs/eval/`)
-- [x] Phase 5 — Streamlit web app with curated sample selector (`streamlit run src/app.py`)
-- [x] Phase 6 — Demo video script & guide prepared (`DEMO_VIDEO_SCRIPT.md`)
-- [x] Phase 0.3 — GitHub repo public: https://github.com/Rohit006-sage/-gibc-v2-skin-triage
-- [x] Bonus — Multimodal fusion (image + age/sex/site): test AUROC 0.905
+- EfficientNet-B0 backbone (timm) with a binary classification head.
+- Patient-grouped (lesion_id) stratified split to prevent patient identity leakage.
+- Class imbalance handled via BCE with pos_weight; AdamW with cosine learning rate and early stopping.
+- Test-time augmentation (horizontal flip) and temperature scaling (T = 3.72) for calibrated probabilities.
+- Grad-CAM on the final convolutional layer for visual explainability.
+- Optional multimodal ablation fusing image features with patient metadata (age, sex, anatomical site).
 
-### Submission (you do these ⬜)
-- [ ] Phase 0.4 — Create Devpost account + start project entry (Track 02)
-- [ ] Phase 7 — Record 3-min demo video (YouTube unlisted) per `DEMO_VIDEO_SCRIPT.md`
-- [ ] Phase 8 — Fill 6 Devpost fields using `DEVPOST_DESCRIPTION.md` + repo URL + video + screenshots → **Submit by Sep 21, 11:45pm Taipei**
+## Dataset description
 
-**Next action**: Create Devpost entry → record demo video → submit. All metrics, plots, and code are finalized.
+- **HAM10000** ("Skin Cancer: MNIST: HAM10000"), Tschandl et al., 2018.
+- 10,015 dermoscopy images across 7 diagnostic categories, mapped to binary triage risk (Benign vs Malignant).
+- Distributed under CC BY-NC 4.0 (non-commercial research use).
 
----
+Binary mapping: nv, bkl, df, vasc → benign (0); mel, bcc, akiec → malignant (1).
 
-## What you need to do (solo, 10 weeks)
+## Dataset preprocessing
 
-This README doubles as your build checklist. Every step below is something
-**you** must do — the AI agent cannot download datasets, train on a GPU,
-record video, or submit on your behalf.
+- Metadata loaded from `HAM10000_metadata.csv` (lesion_id, image_id, dx, optional age/sex/localization).
+- Patient-level grouping by lesion_id; a patient with any malignant lesion is grouped malignant.
+- Patient-grouped 70/15/15 split (train/val/test) by image-row count, preserving class distribution within ~3 percentage points.
+- Images resized and normalized per EfficientNet-B0 expectations via `src/transforms.py`.
 
-### Phase 0 — Repo + accounts (1 day)
+Run: `python -m src.data` (expects `data/raw/HAM10000_metadata.csv` and the two image folders).
 
-1. Create a GitHub account if you don't have one.
-2. Push this `project/` folder contents to your repository: `https://github.com/Rohit006-sage/-gibc-v2-skin-triage`.
-   The Devpost submission requires a public repo URL.
-3. Create a Devpost account at https://gibc-v2.devpost.com and start a
-   project entry for **Track 02: Applied (Medical Technology & Finance)**.
-4. Join the official Discord (https://discord.gg/4y6RghaSt5) for support.
+## Model architecture
 
-### Phase 1 — Data (week 1)
+- Backbone: EfficientNet-B0 (timm), binary head.
+- Multimodal variant: CNN features + tabular MLP (age, sex, site; 17 features) fused before classification (`src/multimodal.py`).
 
-5. Download **HAM10000** ("Skin Cancer MNIST: HAM10000") from one of:
-   - Kaggle: https://www.kaggle.com/datasets/kmader/skin-cancer-mnist-ham10000
-   - Harvard Dataverse (official source)
+## Training methodology
 
-   **Already done** — `data/raw/` contains the metadata CSV and both image
-   parts. The extra `hmnist_*.csv` files in there are unused by the pipeline
-   and can be deleted or left as-is (they're gitignored).
-6. Unzip and place the files so the layout matches what `src/data.py`
-   expects:
-   ```
-   project/data/raw/HAM10000_metadata.csv
-   project/data/raw/HAM10000_images_part_1/   <-- 5000 .jpg files
-   project/data/raw/HAM10000_images_part_2/   <-- 5015 .jpg files
-   ```
-7. From inside the `project/` directory:
-   ```bash
-   python -m venv .venv
-   source .venv/bin/activate        # Windows: .venv\Scripts\activate
-   pip install -r requirements.txt
-   python -m src.data
-   ```
-   You should see three `[OK]` lines confirming the split is patient-safe
-   and a sample loads correctly. **Paste the output to the AI agent** if
-   anything fails.
+- Loss: BCE with pos_weight; optimizer AdamW; cosine LR; early stopping on val AUROC.
+- Baseline: 10 epochs @ lr 1e-4; refined with 10 further epochs @ lr 1e-5 (cosine).
+- Patient-stratified validation; best checkpoint by val AUROC.
+- Run: `python -m src.train --metadata ... --image-dir ... --output-dir runs/baseline --arch efficientnet_b0 --epochs 10 --batch-size 32 --lr 1e-4`
 
-### Phase 2 — Baseline training (week 2)
+## Data augmentation
 
-8. Open `src/train.py` and read it. Confirm: BCE loss with pos_weight,
-   AdamW, val AUROC tracked, best checkpoint saved.
-9. Upload `project/` to **Kaggle Notebooks** (free GPU) or open in
-   **Google Colab**. Mount or copy the HAM10000 data so `data/raw/` is
-   populated in the notebook environment.
-10. Run:
-    ```bash
-    python -m src.train \
-      --metadata data/raw/HAM10000_metadata.csv \
-      --image-dir data/raw/HAM10000_images_part_1 \
-      --image-dir data/raw/HAM10000_images_part_2 \
-      --output-dir runs/baseline \
-      --arch efficientnet_b0 \
-      --epochs 10 \
-      --batch-size 32 \
-      --lr 1e-4
-    ```
-11. After training, check `runs/baseline/training_log.csv` and confirm
-    the val AUROC curve climbed. Target: ≥ 0.88. **Paste the final
-    numbers to the AI agent** and ask for the next iteration.
+- Training: RandAugment, random crop/flip, color jitter (see `src/transforms.py`).
+- Validation/test: resize + center crop + normalize.
 
-### Phase 3 — Iterating the model (week 3)
+## Evaluation methodology
 
-12. Ask the AI agent for an outline of week-3 changes (drop backbone
-    freeze, try a different architecture, focal loss vs pos_weight, etc.).
-    Approve the outline, then re-run training with new flags.
-13. Compare `runs/v2/training_log.csv` vs `runs/baseline/`. Keep whichever
-    has better val AUROC.
+- Held-out test set (patient-grouped), 1,520 images.
+- Metrics: AUROC, sensitivity/specificity at operating points, calibrated probabilities (temperature scaling on val set), TTA (original + horizontal flip).
+- Operating points derived on val set, reported on test set.
+- Run: `python -m src.evaluate --checkpoint runs/v3/best.pt --metadata ... --image-dir ... --output-dir runs/v3 --tta --calibrate`
 
-### Phase 4 — Interpretability (week 4)
+## Experimental results
 
-14. Run Grad-CAM on the best checkpoint:
-    ```bash
-    python -m src.gradcam \
-      --checkpoint runs/baseline/best.pt \
-      --metadata data/raw/HAM10000_metadata.csv \
-      --image-dir data/raw/HAM10000_images_part_1 \
-      --image-dir data/raw/HAM10000_images_part_2 \
-      --output-dir outputs/gradcam
-    ```
-15. Open the PNGs in `outputs/gradcam/`. Pick 3–5 compelling ones (one
-    correctly-flagged malignant, one correctly-flagged benign, one or
-    two failure cases). These become **Devpost screenshots** and
-    **demo-video segments**.
+From `outputs/eval/test_metrics.json` (committed evaluation artifact):
 
-### Phase 5 — Test-set evaluation (week 7 — do this before app polish)
+| Metric | Value |
+|---|---:|
+| Test AUROC (TTA) | **0.911** |
+| Temperature (calibration) | **T = 3.72** |
+| Sensitivity at 90% specificity | **0.887** |
+| Sensitivity at 95% specificity | 0.587 |
+| Test set size | 1,520 (300 malignant, 1,220 benign) |
 
-16. Run the held-out test evaluation:
-    ```bash
-    python -m src.evaluate \
-      --checkpoint runs/v3/best.pt \
-      --metadata data/raw/HAM10000_metadata.csv \
-      --image-dir data/raw/HAM10000_images_part_1 \
-      --image-dir data/raw/HAM10000_images_part_2 \
-      --output-dir runs/v3 --tta --calibrate
-    ```
-    The `--tta` flag averages original + horizontally-flipped logits and
-    `--calibrate` fits a temperature-scaling parameter on the val set.
-17. Open `runs/v3/test_metrics.json` — it now includes AUROC, sensitivity at
-    95% specificity, calibration stats, and operating points (threshold tuned
-    on val, metrics reported on test).
-18. Save 3 screenshots for the Devpost submission from this evaluation:
-    - AUROC + loss curves (from `training_log.csv`, plot with matplotlib)
-    - One Grad-CAM overlay on a malignant case
-    - Confusion matrix or per-class report (render as image)
+Multimodal fusion experiment (documented in `DEVPOST_FINAL.md`; no committed checkpoint): test AUROC **0.905** (sensitivity @ 95% spec 0.570).
 
-### Phase 6 — Web app (weeks 5–6)
+These are retrospective research results on a public dataset, not clinical validation.
 
-19. Run locally first:
-    ```bash
-    streamlit run src/app.py
-    ```
-    Open the URL it prints, upload a sample image, confirm you see a
-    prediction + heatmap.
-20. Deploy the app publicly so judges can click a link:
-    - **Streamlit Cloud** (easiest): connect your GitHub repo, point at
-      `src/app.py`.
-    - **Hugging Face Spaces** (alt): create a Space with Streamlit SDK,
-      push the same files.
-21. Test the public URL on your phone. Screenshot the working app for
-    Devpost deliverable 6.
+## Grad-CAM explainability
 
-### Phase 7 — Demo video (weeks 8–9)
+Grad-CAM overlays highlight regions contributing most to the prediction. Generate with:
 
-22. Record the demo video following the structure in
-    `DEVPOST_DESCRIPTION.md`:
-    - 30s — problem statement
-    - 45s — architecture diagram (use draw.io or Excalidraw, export PNG)
-    - 90s — live demo of the deployed app
-    - 45s — results table + Grad-CAM examples
-    - 30s — limitations + impact
-23. Upload to YouTube as **unlisted**, paste the link into Devpost.
-    Private is not accepted.
-
-### Phase 8 — Submission (week 10)
-
-24. Fill all six Devpost fields:
-    - **Project Description** — use `DEVPOST_DESCRIPTION.md` (with real
-      numbers filled in)
-    - **Source Code** — your GitHub repo URL
-    - **Demo Video** — YouTube unlisted link
-    - **Built With** — copy from the section below
-    - **Team Information** — your real full name (solo entry)
-    - **Screenshots** — 3+ images from week 7
-25. Submit **at least 24 hours before** the Sep 21, 11:45pm Taipei
-    deadline. Late submissions are not accepted.
-
----
-
-## Repository layout
-
-```
-project/
-  data/raw/                 HAM10000 metadata + image folders (you provide)
-  models/                   Deployed checkpoint + calibration.json (committed) ✅ ready for Streamlit Cloud / HF Spaces
-  src/
-    data.py                 dataset class + patient-grouped split
-    transforms.py           train/val augmentation pipelines
-    model.py                timm-based binary classifier
-    train.py                training loop (cosine LR, label smoothing, early stop)
-    resume.py               fine-tune an existing checkpoint for more epochs
-    multimodal.py           image + tabular (age/sex/site) fusion model
-    evaluate.py             test metrics + TTA + calibration + operating points
-    gradcam.py              Grad-CAM overlay generator
-    app.py                  Streamlit web demo (TTA + calibrated probabilities)
-  configs/                  (reserved for future hyperparam configs)
-  runs/                     (created by train.py; not committed)
-  outputs/                  (created by gradcam.py; not committed)
-  requirements.txt
-  README.md                 (this file)
-  DEVPOST_DESCRIPTION.md    (template for the Devpost write-up)
-  DEMO_VIDEO_SCRIPT.md      (demo video structure & talking points)
+```bash
+python -m src.gradcam --checkpoint runs/baseline/best.pt --metadata data/raw/HAM10000_metadata.csv --image-dir data/raw/HAM10000_images_part_1 --image-dir data/raw/HAM10000_images_part_2 --output-dir outputs/gradcam
 ```
 
-## Built With (paste into Devpost's "Built With" field)
+Examples committed under `outputs/gradcam/` (including `failures/`).
+
+## Multimodal experiment (verified)
+
+A variant fusing CNN features with patient tabular metadata (age, sex, anatomical site; 17 features) via a small MLP head (`src/multimodal.py`) reached test AUROC 0.905 (sensitivity @ 95% spec 0.570). This confirms the image-only model's strength and identifies metadata fusion as a promising extension. No checkpoint is committed for this variant; the result is documented in `DEVPOST_FINAL.md`.
+
+## Technology stack
 
 - Python 3.11
 - PyTorch 2.x, torchvision
 - timm (EfficientNet-B0 backbone)
-- torchvision transforms
 - scikit-learn (StratifiedGroupKFold, AUROC, classification metrics)
 - pandas, NumPy, Pillow, Matplotlib
-- Streamlit (web demo interface)
-- HAM10000 dataset (CC BY-NC 4.0)
-- AI Development Assistant: Antigravity / Gemini Coding Agent (code scaffolding, Grad-CAM integration, and documentation)
+- Streamlit (web demo)
 
-## Datasets
+## Repository structure
 
-- **HAM10000** ("Skin Cancer: MNIST: HAM10000"), Tschandl et al., 2018.
-  10,015 dermoscopy images across 7 diagnostic categories, mapped to binary triage risk (Benign vs Malignant).
+```
+gibc-v2-skin-triage/
+├── README.md
+├── LICENSE
+├── requirements.txt
+├── .gitignore
+├── src/
+│   ├── data.py
+│   ├── transforms.py
+│   ├── model.py
+│   ├── train.py
+│   ├── resume.py
+│   ├── multimodal.py
+│   ├── evaluate.py
+│   ├── gradcam.py
+│   └── app.py
+├── notebooks/
+│   ├── README.md
+│   └── kaggle_setup.py
+├── docs/               (this repo uses DEVPOST_FINAL.md, DEMO_VIDEO_SCRIPT.md)
+├── outputs/
+│   ├── eval/
+│   ├── gradcam/
+│   └── samples/
+├── models/
+│   ├── best.pt
+│   └── calibration.json
+└── tests/              (none committed)
+```
 
-## AI Assistance Disclosure (GIBC V2 Compliance)
+## Installation
 
-In compliance with the GIBC V2 hackathon rules on AI tool transparency:
-- AI coding assistants (Antigravity / Gemini) were utilized for code structuring, PyTorch boilerplate, Grad-CAM hook implementations, and formatting submission markdown templates.
-- All machine learning architectures, patient-stratified data splitting, evaluation logic, and clinical triage design decisions were reviewed and verified.
+```bash
+python -m venv .venv
+# Windows: .venv\Scripts\activate   |   Unix: source .venv/bin/activate
+pip install -r requirements.txt
+```
 
-## License & Ethics
+## Dataset setup instructions
 
-- **Dataset License**: HAM10000 is distributed under CC BY-NC 4.0. This prototype strictly adheres to non-commercial research use.
-- **De-identified Data**: All records are anonymized; no identifiable patient health information (PHI) is used.
-- **Medical Disclaimer**: This software is an experimental research prototype for the GIBC V2 Hackathon. It has not been clinically validated or cleared by regulatory authorities and **must not be used for medical diagnostic decisions or patient care**.
+1. Download HAM10000 (Kaggle or Harvard Dataverse).
+2. Place files so the layout matches:
+   ```
+   data/raw/HAM10000_metadata.csv
+   data/raw/HAM10000_images_part_1/   (5000 .jpg)
+   data/raw/HAM10000_images_part_2/   (5015 .jpg)
+   ```
+3. Run `python -m src.data` — expect three `[OK]` lines.
+
+## Model training instructions
+
+```bash
+python -m src.train --metadata data/raw/HAM10000_metadata.csv --image-dir data/raw/HAM10000_images_part_1 --image-dir data/raw/HAM10000_images_part_2 --output-dir runs/baseline --arch efficientnet_b0 --epochs 10 --batch-size 32 --lr 1e-4
+```
+
+Fine-tune: `python -m src.resume ...` (10 epochs, lr 1e-5, cosine).
+
+## Model evaluation instructions
+
+```bash
+python -m src.evaluate --checkpoint runs/v3/best.pt --metadata data/raw/HAM10000_metadata.csv --image-dir data/raw/HAM10000_images_part_1 --image-dir data/raw/HAM10000_images_part_2 --output-dir runs/v3 --tta --calibrate
+```
+
+## Streamlit application startup
+
+```bash
+streamlit run src/app.py
+```
+
+The app loads `models/best.pt` by default (falls back to `runs/v3/best.pt`), applies TTA + calibrated probabilities, and shows Grad-CAM.
+
+## Screenshots and visualizations
+
+- Evaluation plots: `outputs/eval/` (roc_curve.png, confusion_matrix.png, reliability_curve.png, training_curves.png, architecture.png).
+- Grad-CAM examples: `outputs/gradcam/` and `outputs/gradcam/failures/`.
+- Sample images: `outputs/samples/`.
+
+## Limitations
+
+- Single public dataset (HAM10000); no external or prospective validation.
+- Class imbalance (19.7% malignant); operating points chosen on val set.
+- Binary collapse loses the original 7-class granularity.
+- Multimodal variant not deployed (no committed checkpoint).
+- Research prototype only; not validated for clinical use.
+
+## Ethical considerations
+
+- Dataset is CC BY-NC 4.0; non-commercial research use only.
+- De-identified data; no PHI used.
+- Research demonstration prototype for GIBC V2 Hackathon. Not FDA-cleared and not a diagnostic device.
+- **Binary classification vs clinical diagnosis:** the model outputs a benign/malignant probability for a dermoscopy image. It is not a diagnosis, does not replace dermatologist review, and is not cleared for patient care.
+
+## License and citations
+
+- Code: MIT License (see [LICENSE](LICENSE)).
+- Dataset: HAM10000, CC BY-NC 4.0.
+- Tschandl, P., Rosendahl, C., & Kittler, H. (2018). The HAM10000 dataset, a large collection of multi-source dermatoscopic images of common pigmented skin lesions. *Scientific Data*, 5, 180161.
+
+## Medical research disclaimer
+
+This is a retrospective research prototype, NOT a clinically validated medical device. It does not diagnose, treat, or monitor patients. Do not use it for medical diagnostic decisions or patient care. Binary classification output is not a clinical diagnosis.

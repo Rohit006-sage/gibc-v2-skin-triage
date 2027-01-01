@@ -6,7 +6,7 @@ This file documents how to get training running on Kaggle Notebooks in
 
 ## Prerequisites (do these once)
 
-1. **Create a GitHub repo** with the contents of `project/` (minus
+1. **Create a GitHub repo** with the contents of the repository root (minus
    `data/raw/` — that's gitignored). Note the URL; you'll paste it
    into the setup cell.
 
@@ -63,9 +63,9 @@ PyTorch: 2.x.x
 CUDA available: True
 Device: Tesla T4
 ...
-[OK] /kaggle/working/project/data/raw/HAM10000_metadata.csv
-[OK] /kaggle/working/project/data/raw/HAM10000_images_part_1
-[OK] /kaggle/working/project/data/raw/HAM10000_images_part_2
+[OK] /kaggle/working/data/raw/HAM10000_metadata.csv
+[OK] /kaggle/working/data/raw/HAM10000_images_part_1
+[OK] /kaggle/working/data/raw/HAM10000_images_part_2
 [OK] (a) no patient ID appears in more than one split
 [OK] (b) class distribution preserved within 3pp across splits
 [OK] (c) sample loads with shape (3, 450, 600), label=0, id=ISIC_0027419
@@ -76,7 +76,7 @@ Device: Tesla T4
 In a new cell:
 
 ```python
-!cd /kaggle/working/project && python -m src.train \
+!cd /kaggle/working && python -m src.train \
     --metadata data/raw/HAM10000_metadata.csv \
     --image-dir data/raw/HAM10000_images_part_1 \
     --image-dir data/raw/HAM10000_images_part_2 \
@@ -97,7 +97,7 @@ subprocess.run(
     "git add runs/baseline/ training_log.csv && "
     "git commit -m 'baseline run: val_auc=X.XX' && "
     "git push",
-    shell=True, check=True, cwd="/kaggle/working/project",
+    shell=True, check=True, cwd="/kaggle/working",
 )
 ```
 

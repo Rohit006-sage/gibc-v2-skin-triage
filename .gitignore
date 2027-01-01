@@ -1,0 +1,10 @@
+# Data and training runs are not committed (HAM10000 license + size).
+data/
+runs/
+__pycache__/
+*.pyc
+.venv/
+venv/
+*.egg-info/
+.DS_Store
+Thumbs.db
